@@ -2,9 +2,6 @@
 #include "api.h"
 #include <calypsi/intrinsics65816.h>
 
-extern void breakHandler();
-extern void interruptHandler();
-
 #ifdef __TARGET_C256_FMX__
 /* Base address for UART 1 (COM1) */
 #define UART_BASE 0xaf13f8
@@ -70,27 +67,34 @@ extern void interruptHandler();
 #ifdef _CALYPSI_MCP_DEBUGGER
 #pragma clang section bss="zdata"
 #endif
-long origIRQVector;
-long origBRKVector;
+__far long origIRQVector;
+__far long origBRKVector;
 
 void initializeTarget(void)
 {
   // Debugger agent runs with interrupts disabled.
   __disable_interrupts();
 
-  // Preserve original UART1 interrupt vector
-  origIRQVector = (long) IRQ_VECTOR;
+  __asm(
+        ".extern interruptHandler, breakHandler\n"
+        // Preserve original UART1 interrupt vector
+        "lda long:0xffee\n"
+        "sta long:origIRQVector\n"
 
-  // Set our own interrupt handler.
-  // This is used to handle Ctrl-C after allowing target program to
-  // continue execution, otherwise communication is polled.
-  IRQ_VECTOR = interruptHandler;
+        // Set our own interrupt handler.
+        // This is used to handle Ctrl-C after allowing target program to
+        // continue execution, otherwise communication is polled.
+        "lda #.word0 interruptHandler\n"
+        "sta long:0xffee\n"
 
-  // Preserve original BRK vector
-  origBRKVector = (long) BRK_VECTOR;
+        // Preserve original BRK vector
+        "lda long:0xffe6\n"
+        "sta long:origBRKVector\n"
 
-  // Insert our own BRK vector
-  BRK_VECTOR = breakHandler;
+        // Insert our own BRK vector
+        "lda #.word0 breakHandler\n"
+        "sta long:0xffe6\n"
+        );
 
   // Set speed
   UART_LCR |= LCR_DLB;     // enable divisor latch
